@@ -1,2 +1,10 @@
-/user_data_dir/*
-/node_modules/*
+/user_data_dir/
+/node_modules/
+/.marketplace/
+/src/data/
+/src/assets/marketplace_debug.*
+/src/assets/facebook_error_page.png
+/watchers*.json
+!/watchers.example.json
+/.env
+/fb-cookies.json

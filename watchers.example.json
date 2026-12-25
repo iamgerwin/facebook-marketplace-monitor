@@ -1,0 +1,33 @@
+{
+  "intervalMinutes": 180,
+  "watches": [
+    {
+      "name": "iPhone 15 Pro / Pro Max",
+      "region": "manila",
+      "query": "iphone 15 pro",
+      "includeAll": ["iphone 15 pro"],
+      "exclude": ["case", "cover", "screen protector", "charger", "accessory", "accessories", "installment"],
+      "minPrice": 5000,
+      "maxNew": 5
+    },
+    {
+      "name": "iPhone 16 Pro / Pro Max",
+      "region": "manila",
+      "query": "iphone 16 pro",
+      "includeAll": ["iphone 16 pro"],
+      "exclude": ["case", "cover", "screen protector", "charger", "accessory", "accessories", "installment"],
+      "minPrice": 5000,
+      "maxNew": 5
+    },
+    {
+      "name": "MacBook Pro with 36 GB RAM or more",
+      "region": "manila",
+      "query": "macbook pro",
+      "includeAll": ["macbook pro"],
+      "includeAny": ["36 GB", "48 GB", "64 GB", "96 GB", "128 GB"],
+      "exclude": ["intel", "case", "cover", "charger", "adapter", "installment"],
+      "minPrice": 5000,
+      "maxNew": 5
+    }
+  ]
+}

@@ -32,17 +32,24 @@ async function withBrowser(profile, config, headless, run) {
   }
 }
 
-async function requireMarketplace(page) {
-  const url = new URL(page.url());
+function checkAccessUrl(url) {
   if (/\/(checkpoint|challenge|two_step_verification|recover)\b/i.test(url.pathname)) {
     throw new Failure('blocked', 'Facebook checkpoint; owner must verify in login. Pause scans.', 6 * hour);
   }
+  if (/^\/login\b/i.test(url.pathname) || url.searchParams.has('login_page')) {
+    throw new Failure('login', 'Signed out; owner should run npm run login.');
+  }
+}
+
+async function requireMarketplace(page) {
+  const url = new URL(page.url());
+  checkAccessUrl(url);
   const cookies = await page.context().cookies(marketplace);
-  if (url.origin !== new URL(marketplace).origin || !url.pathname.startsWith('/marketplace') ||
-      url.searchParams.has('login_page') || !cookies.some(c => c.name === 'c_user' && c.value) ||
+  if (url.origin !== new URL(marketplace).origin || !/^\/marketplace(?:\/|$)/.test(url.pathname) ||
+      !cookies.some(c => c.name === 'c_user' && c.value) ||
       !cookies.some(c => c.name === 'xs' && c.value) ||
       await page.locator('input[name=email]:visible,input[type=password]:visible').count() ||
-      !(await page.locator(accountSelector).count())) {
+      !(await page.locator(accountSelector).filter({ visible: true }).count())) {
     throw new Failure('login', 'Signed out or Marketplace unavailable; owner should run npm run login.');
   }
 }
@@ -55,6 +62,9 @@ async function navigate(page, url, sleep = delay) {
     } catch (error) {
       if (error.name !== 'TimeoutError') throw error;
     }
+    // A checkpoint can itself time out or return a 5xx. Never reload it.
+    const current = new URL(page.url());
+    checkAccessUrl(current);
     const status = response?.status();
     if (status === 429 || status === 403) {
       const seconds = response.headers()['retry-after'];
@@ -64,8 +74,8 @@ async function navigate(page, url, sleep = delay) {
     }
     if (status && status < 500) {
       if (!response.ok()) throw new Failure('failure', `Facebook HTTP ${status}; check region and search.`);
-      if (new URL(page.url()).pathname.startsWith('/marketplace')) {
-        await page.locator(accountSelector).first().waitFor({ state: 'attached', timeout: 5000 })
+      if (current.pathname.startsWith('/marketplace')) {
+        await page.locator(accountSelector).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 5000 })
           .catch(error => { if (error.name !== 'TimeoutError') throw error; });
       }
       return requireMarketplace(page);
@@ -94,7 +104,7 @@ async function scanWatch(page, watch, seen, debugFile) {
   await navigate(page, searchUrl(watch));
   const links = page.locator(ITEM_SELECTOR);
   try {
-    await links.first().waitFor({ state: 'visible', timeout: 15000 });
+    await links.filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 15000 });
   } catch (error) {
     if (error.name !== 'TimeoutError') throw error;
   }

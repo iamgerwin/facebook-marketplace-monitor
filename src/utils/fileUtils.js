@@ -1,12 +1,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-function readSeen(filePath) {
+function readSeen(filePath, required = false) {
   let raw;
   try {
     raw = fs.readFileSync(filePath, 'utf8');
   } catch (error) {
-    if (error.code === 'ENOENT') return new Set();
+    if (!required && error.code === 'ENOENT') return new Set();
     throw error;
   }
   const data = JSON.parse(raw);

@@ -7,4 +7,4 @@ set -a
 set +a
 : "${WATCH_CONFIG:?Set WATCH_CONFIG}" "${PROFILE_DIR:?Set PROFILE_DIR}"
 : "${DISCORD_WEBHOOK_URL:?Set DISCORD_WEBHOOK_URL}" "${HEARTBEAT_URL:?Set HEARTBEAT_URL}"
-exec node src/marketplaceMonitor.js --once --config "$WATCH_CONFIG"
+exec node src/marketplaceMonitor.js --once --require-state --config "$WATCH_CONFIG"

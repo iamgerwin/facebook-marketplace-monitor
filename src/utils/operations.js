@@ -35,7 +35,14 @@ function lock(resource) {
 function readHealth(file) {
   if (!fs.existsSync(file)) return { zeros: {} };
   const health = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!health?.zeros || typeof health.zeros !== 'object') throw new Error('Invalid health state');
+  if (!health?.zeros || typeof health.zeros !== 'object' || Array.isArray(health.zeros) ||
+      Object.values(health.zeros).some(value => !Number.isSafeInteger(value) || value < 0) ||
+      (health.deferred !== undefined && (!Array.isArray(health.deferred) ||
+        !health.deferred.every(id => typeof id === 'string' && /^\d+$/.test(id)))) ||
+      (health.until !== undefined && (!Number.isFinite(health.until) || health.until < 0)) ||
+      (health.alert !== undefined && (typeof health.alert !== 'string' || !Number.isFinite(health.sent)))) {
+    throw new Error('Invalid health state');
+  }
   return health;
 }
 
@@ -43,8 +50,9 @@ async function report(file, health, problem, notify) {
   const now = Date.now();
   if (problem?.retryMs) health.until = now + problem.retryMs;
   const recovering = !problem && health.alert;
+  const cause = problem?.causeKey ?? problem?.kind;
   const send = notify && (recovering || (problem &&
-    (health.alert !== problem.kind || now - health.sent >= 6 * 3600000)));
+    (health.alert !== cause || now - health.sent >= 6 * 3600000)));
   writeJson(file, health);
   if (send) {
     try {
@@ -52,7 +60,7 @@ async function report(file, health, problem, notify) {
     } catch {
       throw new Failure('delivery', 'Health notification failed; check Discord connectivity.');
     }
-    health.alert = problem?.kind;
+    health.alert = cause;
     health.sent = now;
     writeJson(file, health);
   }
@@ -67,8 +75,16 @@ async function heartbeat(endpoint) {
     await response.body?.cancel();
     if (!response.ok) throw new Error();
   } catch {
-    throw new Failure('failure', 'Heartbeat failed; check the external monitor.');
+    throw Object.assign(new Failure('failure', 'Heartbeat failed; check the external monitor.'), { causeKey: 'heartbeat' });
   }
 }
 
-module.exports = { Failure, codes, log, lock, readHealth, report, heartbeat };
+async function completeScan(file, health, notify, endpoint) {
+  // A heartbeat outage must actually end before announcing its recovery.
+  const retryHeartbeat = health.alert === 'heartbeat';
+  if (retryHeartbeat) await heartbeat(endpoint);
+  await report(file, health, null, notify);
+  if (!retryHeartbeat) await heartbeat(endpoint);
+}
+
+module.exports = { Failure, codes, log, lock, readHealth, report, completeScan };

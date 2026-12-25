@@ -11,7 +11,7 @@ test('cron wrapper loads private settings, changes directory and preserves statu
   const file = path.join(dir, 'monitor.env');
   fs.writeFileSync(file, 'WATCH_CONFIG=/private/config\nPROFILE_DIR=/private/profile\nDISCORD_WEBHOOK_URL=test\nHEARTBEAT_URL=test\n');
   fs.writeFileSync(path.join(dir, 'node'), `#!/bin/sh
-test -f "$1" && test "$*" = 'src/marketplaceMonitor.js --once --config /private/config' &&
+test -f "$1" && test "$*" = 'src/marketplaceMonitor.js --once --require-state --config /private/config' &&
 test "$DISCORD_WEBHOOK_URL" = test && exit 7
 exit 1
 `, { mode: 0o700 });

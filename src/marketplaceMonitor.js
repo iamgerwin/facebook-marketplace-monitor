@@ -4,20 +4,21 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { loadConfig } = require('./utils/watchConfig');
 const { discordNotifier } = require('./utils/notifications');
 const { writeJson } = require('./utils/fileUtils');
-const { codes, Failure, log, lock, readHealth, report, heartbeat } = require('./utils/operations');
+const { codes, Failure, log, lock, readHealth, report, completeScan } = require('./utils/operations');
 const { withBrowser, session } = require('./browser');
-const { scan } = require('./scan');
+const { scan, loadHistory } = require('./scan');
 
 const root = path.resolve(__dirname, '..');
 const profile = path.resolve(process.env.PROFILE_DIR || path.join(root, 'user_data_dir'));
 const commands = ['login', 'session', 'test-notification', 'check-config', 'dry-run', 'baseline'];
-const flags = [...commands, 'once', 'headed', 'help', 'json', 'debug'];
-const help = `node src/marketplaceMonitor.js [--config FILE] [--once] [--headed] [--json] [--debug]
+const flags = [...commands, 'once', 'headed', 'help', 'json', 'debug', 'require-state'];
+const help = `node src/marketplaceMonitor.js [--config FILE] [--once] [--headed] [--json] [--debug] [--require-state]
 Choose one: ${commands.map(name => `--${name}`).join(' | ')}
 Default: repeat scans. --dry-run previews once; --baseline records matches without posting.`;
 
-async function checkMarketplace(config, headless, notify, options) {
-  return withBrowser(profile, config, headless, page => scan(page, config, notify, options));
+async function checkMarketplace(config, headless, notify, options = {}) {
+  const seen = loadHistory(config, options.requireState);
+  return withBrowser(profile, config, headless, page => scan(page, config, notify, { ...options, seen }));
 }
 
 function configuration(file) {
@@ -63,11 +64,12 @@ async function cycle(args, signal) {
       try {
         await notify(message);
       } catch (error) {
-        throw Object.assign(new Failure('delivery', 'Discord delivery failed; check webhook and connectivity.'), { status: error.status });
+        const status = Number.isInteger(error.status) ? ` (HTTP ${error.status})` : '';
+        throw Object.assign(new Failure('delivery', `Discord delivery failed${status}; check webhook and connectivity.`), { status: error.status });
       }
     }), {
       dry: args['dry-run'], baseline: args.baseline, debug: args.debug,
-      json: args.json, signal, zeros: health.zeros,
+      json: args.json, signal, health, requireState: args['require-state'],
       cooldown(ms) {
         if (!args['dry-run']) {
           health.until = Date.now() + ms;
@@ -76,8 +78,7 @@ async function cycle(args, signal) {
       },
     });
     if (scheduled) {
-      await heartbeat(process.env.HEARTBEAT_URL);
-      await report(file, health, null, alert);
+      await completeScan(file, health, alert, process.env.HEARTBEAT_URL);
     }
     return { result, interval: config.intervalMs };
   } catch (error) {
@@ -109,7 +110,8 @@ async function main() {
   if (args.help) return console.log(args.json ? JSON.stringify({ help }) : help);
   if (args['check-config']) {
     const config = configuration(args.config);
-    return console.log(JSON.stringify({ valid: true, watches: config.watches.length }));
+    const seen = args['require-state'] ? loadHistory(config, true).size : undefined;
+    return console.log(JSON.stringify({ valid: true, watches: config.watches.length, seen }));
   }
   if (args['test-notification']) {
     try {

@@ -17,7 +17,7 @@ chmod 600 "$HOME"/.config/marketplace/*
 
 Edit the private JSON or restore the [migration files](../MIGRATION.md). Set an explicit absolute `stateFile` outside the checkout or use `"stateFile":"watchers-seen.json"` beside the private config. Set regions, locale and time zone. Start with at most four watches every three hours; avoid intervals under an hour. Respect site terms and stop on restrictions. A timeout or 5xx gets two retries after 1 and 2 seconds. 403, 429 and checkpoints stop searches and persist a six-hour cooldown (longer Retry-After wins).
 
-Use an editor or secret manager to fill the trusted shell file `monitor.env` (never paste secrets into commands). Use a **test** webhook first and preferably a separate `HEALTH_WEBHOOK_URL`. Register an independent external check, e.g. Healthchecks.io, period 3h, grace 30m, email/pager independent of Discord. Put its HTTPS success URL in `HEARTBEAT_URL`. Only successful scheduled scans ping it. Disable shell tracing. The wrapper requires a listing webhook and heartbeat and executes `--once --config "$WATCH_CONFIG"`.
+Use an editor or secret manager to fill the trusted shell file `monitor.env` (never paste secrets into commands). Use a **test** webhook first and preferably a separate `HEALTH_WEBHOOK_URL`. Register an independent external check, e.g. Healthchecks.io, period 3h, grace 30m, email/pager independent of Discord. Put its HTTPS success URL in `HEARTBEAT_URL`. Only successful scheduled scans ping it. Disable shell tracing. The wrapper requires a listing webhook and heartbeat and executes `--once --require-state --config "$WATCH_CONFIG"`.
 
 ## Remote session and recovery
 
@@ -37,6 +37,14 @@ node src/marketplaceMonitor.js --config "$WATCH_CONFIG" --dry-run --json
 The owner enters passwords, 2FA and checkpoint answers **only** in Chromium. Press Enter after Marketplace loads. Exit 3 / “Signed out” or 4 / “Facebook checkpoint”: pause cron, notify the owner, verify account security and repeat login and session. A valid session requires Facebook cookies plus signed-in navigation; markup and languages can change. Wait out any cooldown even after login. Resume after a successful dry run. Verify the next scheduled scan, external ping and recovery notice. Failures are throttled per current cause for six hours in `$PROFILE_DIR.health.json`; use one profile per schedule. If Discord fails, inspect stderr and the external check.
 
 ## Separate live smoke test
+
+Before running the wrapper, prepare a separate test history. For a migration, use a copy of the verified import. For a **fresh installation only**, run `node src/marketplaceMonitor.js --config "$WATCH_CONFIG" --baseline` to suppress all current matches, or `node src/marketplaceMonitor.js --config "$WATCH_CONFIG" --once` for a first delivery to the test webhook. A quiet first run with no deliveries may leave history absent; use a baseline in that case. Verify the state file offline:
+
+```sh
+node src/marketplaceMonitor.js --config "$WATCH_CONFIG" --check-config --require-state --json
+```
+
+If `seen` differs from the expected import count or the check fails, stop and reconcile the destination. Never initialize a blank history to bypass a missing import.
 
 1. On a test profile and state copy verify each search's region, visible titles, prices, locations, badges and missing fields against `--headed --dry-run --json`. Compare the website's price filter with local results. Keep filters local until URL behavior is verified. Never upload page dumps. Recreate observed markup with fictitious content for regression tests.
 2. Verify `node src/marketplaceMonitor.js --test-notification`, then `deploy/run.sh` and its exit status. Compare several cycles against the source. Check cap, link targets, quiet cycles, state and absence of duplicate alerts. Use `--baseline` only if intentionally suppressing all current matches.

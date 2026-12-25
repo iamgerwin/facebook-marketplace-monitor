@@ -9,7 +9,12 @@
 /.env
 /fb-cookies.json
 .env*
+*.env
+*.env.*
 !.env.example
+fbm-seen-listings*.json
+fbm-scan-results-*.json
+fb-cookies*.json
 *.lock*
 *.log
 *.health.json

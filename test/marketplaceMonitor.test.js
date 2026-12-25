@@ -32,7 +32,7 @@ test('scans multiple watches, retries failed delivery, and remembers only delive
       const cards = query === 'iphone'
         ? [makeCard(100, '₱26,000', 'iPhone 15 Pro'), phone, phone, makeCard(102, '₱23,000', 'iPhone 15 Pro')]
         : [phone, makeCard(201, '', 'MacBook Pro M1 16GB'), macbook];
-      await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<nav aria-label="Account"></nav><main>${cards.join('')}</main>` });
+      await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<nav aria-label="Account">Account</nav><main>${cards.join('')}</main>` });
     });
     return context;
   });

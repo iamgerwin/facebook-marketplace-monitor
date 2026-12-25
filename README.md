@@ -88,6 +88,8 @@ Top-level settings:
 
 Use `node src/marketplaceMonitor.js --help`. `--json` emits one result per cycle on stdout; diagnostics go to stderr. Scan results include per-watch counts, total readable cards, unique new matches, selected items and delivered count. Treat output as private. `--dry-run` skips notifications, heartbeat, debug, seen and health writes; browser session files and empty lock databases may still be created. `--debug` saves tag names from unreadable links beside state. `--session` verifies access without searching; `--login` rechecks after Enter. `--check-config` validates the file offline.
 
+The cron wrapper passes `--require-state` to prevent accidental first scans after a missing mount, typo or failed import. Run `node src/marketplaceMonitor.js --config watchers.json --check-config --require-state --json` to validate the actual destination and count unique IDs offline. Exit 5 means **stop and verify the path and backup**. On a brand-new installation only, initialize history with `--baseline`. A failed baseline leaves the original history intact. Partial scans persist accepted deliveries and keep any overflow eligible, including with `overflow: "discard"`.
+
 | Exit | Meaning |
 | --- | --- |
 | 0 | Success / signed in |
@@ -110,7 +112,7 @@ Use `node src/marketplaceMonitor.js --help`. `--json` emits one result per cycle
 
 ## Discord and scheduling
 
-Create a Discord incoming webhook and supply `DISCORD_WEBHOOK_URL` in the environment; `.env` is not loaded automatically. `node src/marketplaceMonitor.js --test-notification` sends a test. Thread query parameters are preserved. Delivery retries a network error, 5xx or short 429 once. Ambiguous failures can duplicate a post. A 400 skips that individual message and reports failure; other errors stop delivery. Each accepted message is checkpointed immediately. A crash between acceptance and the local write can still repeat a message.
+Create a Discord incoming webhook and supply `DISCORD_WEBHOOK_URL` in the environment; `.env` is not loaded automatically. `node src/marketplaceMonitor.js --test-notification` sends a test. Thread query parameters are preserved. Delivery retries a network error, 5xx or short 429 once. Ambiguous failures can duplicate a post. A 400 skips an individual message and reports failure; other errors stop delivery. Rejected IDs in the private health file are retried after other current matches so a bad listing cannot monopolize a small cap. Each accepted message is checkpointed immediately. A crash between acceptance and the local write can still repeat a message.
 
 For cron or another scheduler, use `npm run scan` rather than `npm start`. For example, open `crontab -e` and adapt this entry:
 

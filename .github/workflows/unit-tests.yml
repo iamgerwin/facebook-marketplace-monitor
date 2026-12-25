@@ -1,19 +1,23 @@
-name: Unit tests
+name: Monitor tests and coverage
 
 on:
   pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: unit-tests-${{ github.event.pull_request.number }}
+  group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   unit-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Playwright 1.58.2 cannot provision Chromium on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -21,4 +25,8 @@ jobs:
           node-version: '22'
           package-manager-cache: false
       - run: npm ci
-      - run: npm run test:unit
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:coverage
+      - name: Check release tag against CLI version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node src/marketplaceMonitor.js --version)"

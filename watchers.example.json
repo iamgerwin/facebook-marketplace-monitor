@@ -1,5 +1,11 @@
 {
   "intervalMinutes": 180,
+  "locale": "en-PH",
+  "timezoneId": "Asia/Manila",
+  "digest": true,
+  "postEmpty": false,
+  "maxPerScan": 5,
+  "overflow": "keep",
   "watches": [
     {
       "name": "iPhone 15 Pro / Pro Max",

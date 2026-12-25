@@ -42,7 +42,7 @@ test('matches whole title and location phrases and uses inclusive price bounds',
 test('validates watcher config and resolves state paths relative to it', t => {
   const root = tempDir(t);
   const configPath = path.join(root, 'bike.json');
-  assert.equal(loadConfig(root).watches[0].query, 'macbook');
+  assert.throws(() => loadConfig(root), /Copy watchers.example.json/);
   assert.throws(() => loadConfig(root, configPath), { code: 'ENOENT' });
 
   const writeConfig = watch => fs.writeFileSync(configPath, JSON.stringify({

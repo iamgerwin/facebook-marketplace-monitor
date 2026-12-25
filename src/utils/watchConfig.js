@@ -1,8 +1,19 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const LIST_FIELDS = ['includeAll', 'includeAny', 'exclude', 'locations'];
-const WATCH_FIELDS = ['name', 'query', 'region', ...LIST_FIELDS, 'minPrice', 'maxPrice', 'maxNew'];
+const LIST_FIELDS = ['includeAll', 'includeAny', 'exclude', 'locations', 'ramOptions'];
+const WATCH_FIELDS = ['name', 'query', 'region', ...LIST_FIELDS, 'minPrice', 'maxPrice', 'maxNew',
+  'scrolls', 'allowUnknownPrice', 'titleGroups', 'substring'];
+
+function integer(value, field, min, max) {
+  if (value !== undefined && (!Number.isSafeInteger(value) || value < min || value > max)) {
+    throw new Error(`${field} must be an integer from ${min} to ${max}.`);
+  }
+}
+
+function boolean(value, field) {
+  if (value !== undefined && typeof value !== 'boolean') throw new Error(`${field} must be boolean.`);
+}
 
 function checkFields(value, allowed, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -26,6 +37,14 @@ function normalize(text) {
 function validateWatch(watch, index) {
   const label = `watches[${index}]`;
   checkFields(watch, WATCH_FIELDS, label);
+  integer(watch.scrolls, 'scrolls', 0, 5);
+  boolean(watch.allowUnknownPrice, 'allowUnknownPrice');
+  boolean(watch.substring, 'substring');
+  if (watch.titleGroups !== undefined && (!Array.isArray(watch.titleGroups) ||
+    !watch.titleGroups.length || !watch.titleGroups.every(group => Array.isArray(group) &&
+      group.length && group.every(term => nonempty(term) && normalize(term))))) {
+    throw new Error(`${label}.titleGroups requires nonempty groups of phrases.`);
+  }
   if (!nonempty(watch.query)) throw new Error(`${label}.query must be nonempty text.`);
   if (watch.name !== undefined && !nonempty(watch.name)) {
     throw new Error(`${label}.name must be nonempty text.`);
@@ -59,10 +78,22 @@ function loadConfig(root, configArg) {
   try {
     raw = fs.readFileSync(configPath, 'utf8');
   } catch (error) {
-    if (error.code !== 'ENOENT' || configArg !== undefined) throw error;
+    if (error.code !== 'ENOENT') throw error;
+    throw Object.assign(new Error('Copy watchers.example.json to watchers.json or pass --config FILE.'), { code: 'ENOENT' });
   }
-  const config = raw === undefined ? { watches: [{ query: 'macbook' }] } : JSON.parse(raw);
-  checkFields(config, ['intervalMinutes', 'stateFile', 'watches'], 'Config');
+  const config = JSON.parse(raw);
+  checkFields(config, ['intervalMinutes', 'stateFile', 'watches', 'locale', 'timezoneId',
+    'delayMs', 'zeroThreshold', 'digest', 'maxPerScan', 'overflow', 'postEmpty'], 'Config');
+  integer(config.delayMs, 'delayMs', 0, 60000);
+  integer(config.zeroThreshold, 'zeroThreshold', 1, 100);
+  boolean(config.digest, 'digest');
+  boolean(config.postEmpty, 'postEmpty');
+  integer(config.maxPerScan, 'maxPerScan', 1, config.digest ? 5 : 100);
+  if (config.overflow !== undefined && !['keep', 'discard'].includes(config.overflow)) throw new Error('Invalid overflow.');
+  for (const field of ['locale', 'timezoneId']) {
+    if (config[field] !== undefined && !nonempty(config[field])) throw new Error(`Invalid ${field}.`);
+  }
+  new Intl.DateTimeFormat(config.locale, { timeZone: config.timezoneId });
   const intervalMs = (config.intervalMinutes ?? 10) * 60000;
   if (
     (config.intervalMinutes !== undefined && typeof config.intervalMinutes !== 'number') ||
@@ -82,7 +113,7 @@ function loadConfig(root, configArg) {
     ? defaultState
     : path.resolve(path.dirname(configPath), config.stateFile);
   if (stateFile === configPath) throw new Error('stateFile must be separate from the watcher config.');
-  return { intervalMs, stateFile, watches: config.watches.map(validateWatch) };
+  return { maxPerScan: 5, zeroThreshold: 3, delayMs: 2000, ...config, intervalMs, stateFile, watches: config.watches.map(validateWatch) };
 }
 
 function searchUrl(watch) {
@@ -96,7 +127,9 @@ function searchUrl(watch) {
 function matchesWatch(item, watch) {
   const title = ` ${normalize(item.title)} `;
   const location = ` ${normalize(item.location)} `;
-  const inTitle = term => title.includes(` ${normalize(term)} `);
+  const inTitle = term => watch.substring ? item.title.toLowerCase().includes(term.toLowerCase()) :
+    title.includes(` ${normalize(term)} `);
+  if (watch.titleGroups && !watch.titleGroups.some(group => group.every(inTitle))) return false;
   if (watch.includeAll?.length && !watch.includeAll.every(inTitle)) return false;
   if (watch.includeAny?.length && !watch.includeAny.some(inTitle)) return false;
   if (watch.exclude?.some(inTitle)) return false;
@@ -104,6 +137,7 @@ function matchesWatch(item, watch) {
     return false;
   }
   if (watch.minPrice === undefined && watch.maxPrice === undefined) return true;
+  if (item.amount === null && watch.allowUnknownPrice) return true;
   return item.amount !== null &&
     item.amount >= (watch.minPrice ?? 0) && item.amount <= (watch.maxPrice ?? Infinity);
 }

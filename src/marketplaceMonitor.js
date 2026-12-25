@@ -1,136 +1,157 @@
-const { chromium } = require('playwright');
-const { once } = require('node:events');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { setTimeout: delay } = require('node:timers/promises');
-const { loadConfig, searchUrl, matchesWatch } = require('./utils/watchConfig');
-const { readSeen, writeSeen } = require('./utils/fileUtils');
-const { ITEM_SELECTOR, extractListings } = require('./utils/extraction');
-const { alertNewItems, logNextRun, discordNotifier } = require('./utils/notifications');
+const { loadConfig } = require('./utils/watchConfig');
+const { discordNotifier } = require('./utils/notifications');
+const { writeJson } = require('./utils/fileUtils');
+const { codes, Failure, log, lock, readHealth, report, completeScan, validateHeartbeat } = require('./utils/operations');
+const { version } = require('../package.json');
+const { withBrowser, session } = require('./browser');
+const { scan, loadHistory } = require('./scan');
 
-const ROOT = path.join(__dirname, '..');
-const PROFILE_DIR = path.join(ROOT, 'user_data_dir');
-const MARKETPLACE = 'https://www.facebook.com/marketplace/';
+const root = path.resolve(__dirname, '..');
+const profile = path.resolve(process.env.PROFILE_DIR || path.join(root, 'user_data_dir'));
+const commands = ['login', 'session', 'test-notification', 'check-config', 'dry-run', 'baseline'];
+const flags = [...commands, 'once', 'headed', 'help', 'version', 'json', 'debug', 'require-state'];
+const help = `Marketplace Monitor ${version}
+node src/marketplaceMonitor.js [--config FILE] [--once] [--headed] [--json] [--debug] [--require-state]
+Choose one: ${commands.map(name => `--${name}`).join(' | ')}
+Default: repeat scans. --dry-run previews once; --baseline records matches without posting.
+--check-config --require-state validates the import and counts IDs offline.
+--test-notification posts to Discord. --version prints the installed version.`;
 
-class LoginRequired extends Error {}
-
-async function openProfile(headless) {
-  return chromium.launchPersistentContext(PROFILE_DIR, { headless });
+async function checkMarketplace(config, headless, notify, options = {}) {
+  const seen = loadHistory(config, options.requireState);
+  return withBrowser(profile, config, headless, page => scan(page, config, notify, { ...options, seen }));
 }
 
-async function login() {
-  if (!process.stdin.isTTY) throw new Error('Run npm run login in an interactive terminal.');
-  const context = await openProfile(false);
+function configuration(file) {
   try {
-    const page = context.pages()[0] || await context.newPage();
-    await page.goto(MARKETPLACE, { waitUntil: 'domcontentloaded' });
-    console.log('Sign in to Facebook in Chromium. Once Marketplace is visible, press Enter here.');
-    process.stdin.resume();
-    await once(process.stdin, 'data');
-  } finally {
-    process.stdin.pause();
-    await context.close();
-  }
-}
-
-async function requireMarketplace(page) {
-  const url = new URL(page.url());
-  if (
-    /\/(?:login(?:\.php)?|checkpoint|recover)(?:\/|$)/i.test(url.pathname) ||
-    url.searchParams.get('login_page') ||
-    await page.locator('input[name="email"], input[name="pass"], input[type="password"]').first().isVisible()
-  ) {
-    throw new LoginRequired('Facebook requires sign-in or verification. Run npm run login and try again.');
-  }
-}
-
-async function scanWatch(page, watch) {
-  const response = await page.goto(searchUrl(watch), { waitUntil: 'domcontentloaded' });
-  await requireMarketplace(page);
-  if (response && !response.ok()) {
-    throw new Error(`${watch.name}: Facebook returned HTTP ${response.status()}.`);
-  }
-
-  try {
-    await page.locator(ITEM_SELECTOR).first().waitFor({ state: 'visible', timeout: 15000 });
+    return loadConfig(root, file);
   } catch (error) {
-    if (error.name !== 'TimeoutError') throw error;
-    await requireMarketplace(page);
-    console.warn(`${watch.name}: No listing cards appeared. Check the search or Marketplace access in the browser.`);
-    return [];
+    throw new Failure('config', error.code === 'ENOENT' ? error.message :
+      'Invalid config; check JSON, fields, types and permissions against watchers.example.json.');
   }
-
-  const listings = await extractListings(page);
-  if (!listings.length) {
-    console.warn(`${watch.name}: Listing links appeared, but no listing titles could be extracted.`);
-  }
-  return listings;
 }
 
-async function checkMarketplace(config, headless, notify) {
-  const context = await openProfile(headless);
+async function cycle(args, signal) {
+  const release = lock(profile);
+  const file = `${profile}.health.json`;
+  const scheduled = !commands.some(key => args[key]);
+  let health;
+  let alert;
+  let unlock;
   try {
-    const seen = readSeen(config.stateFile);
-    const page = context.pages()[0] || await context.newPage();
-    const pending = new Map();
-    for (const watch of config.watches) {
-      const listings = await scanWatch(page, watch);
-      const matches = listings.filter(item =>
-        !seen.has(item.id) && !pending.has(item.id) && matchesWatch(item, watch)
-      );
-      const selected = matches.slice(0, watch.maxNew);
-      console.log(`${watch.name}: ${listings.length} scanned, ${matches.length} unseen matches, ${selected.length} selected.`);
-      for (const item of selected) pending.set(item.id, { ...item, watch: watch.name });
-    }
-
-    const delivered = [];
+    if (args.login && !process.stdin.isTTY) throw new Failure('login', 'Use an interactive terminal for login.');
     try {
-      for (const item of pending.values()) {
-        if (notify) await notify(item);
-        seen.add(item.id);
-        delivered.push(item);
-      }
-    } finally {
-      if (delivered.length) {
-        alertNewItems(delivered);
-        writeSeen(config.stateFile, seen);
+      if (scheduled) alert = discordNotifier(process.env.HEALTH_WEBHOOK_URL || process.env.DISCORD_WEBHOOK_URL);
+      health = readHealth(file);
+    } catch {
+      throw new Failure('config', 'Check health webhook and health state permissions or JSON.');
+    }
+    const config = (args.login || args.session) && !args.config ? {} : configuration(args.config);
+    if (!args.login && health.until > Date.now()) throw new Failure('blocked', 'Cooldown active; wait before retrying scans.');
+    if (args.login || args.session) {
+      const result = await withBrowser(profile, config, !(args.login || args.headed), page => session(page, args.login));
+      return { result };
+    }
+    unlock = lock(config.stateFile);
+    let notify;
+    if (scheduled) {
+      validateHeartbeat(process.env.HEARTBEAT_URL);
+      try {
+        notify = discordNotifier(process.env.DISCORD_WEBHOOK_URL);
+      } catch {
+        throw new Failure('config', 'Check DISCORD_WEBHOOK_URL.');
       }
     }
+    const result = await checkMarketplace(config, !args.headed, notify && (async message => {
+      try {
+        await notify(message);
+      } catch (error) {
+        const status = Number.isInteger(error.status) ? ` (HTTP ${error.status})` : '';
+        throw Object.assign(new Failure('delivery', `Discord delivery failed${status}; check webhook and connectivity.`), { status: error.status });
+      }
+    }), {
+      dry: args['dry-run'], baseline: args.baseline, debug: args.debug,
+      json: args.json, signal, health, requireState: args['require-state'],
+      cooldown(ms) {
+        if (!args['dry-run']) {
+          health.until = Date.now() + ms;
+          writeJson(file, health);
+        }
+      },
+    });
+    if (scheduled) {
+      await completeScan(file, health, alert, process.env.HEARTBEAT_URL);
+    }
+    return { result, interval: config.intervalMs };
+  } catch (error) {
+    const problem = error instanceof Failure ? error : new Failure('failure', 'Operation failed; check browser, profile and state permissions.');
+    if ((args.session || args.login) && health && problem.retryMs) {
+      health.until = Math.max(health.until ?? 0, Date.now() + problem.retryMs);
+      writeJson(file, health);
+    }
+    if (scheduled && problem.kind !== 'locked') {
+      try {
+        if (health) await report(file, health, problem, alert);
+        else if (alert) await alert(problem.message);
+      } catch {
+        log('Health notification or state write failed; check Discord and disk.');
+      }
+    }
+    throw problem;
   } finally {
-    await context.close();
+    unlock?.();
+    release();
   }
 }
 
 async function main() {
-  const { values } = parseArgs({
-    options: {
-      config: { type: 'string' },
-      once: { type: 'boolean' },
-      headed: { type: 'boolean' },
-      login: { type: 'boolean' },
-    },
-  });
-  if (values.login) return login();
-
-  const config = loadConfig(ROOT, values.config);
-  const notify = discordNotifier(process.env.DISCORD_WEBHOOK_URL);
-  while (true) {
+  const options = Object.fromEntries(flags.map(key => [key, { type: 'boolean' }]));
+  let args;
+  try {
+    args = parseArgs({ options: { ...options, config: { type: 'string' } } }).values;
+    if (commands.filter(key => args[key]).length > 1 || args.config?.trim() === '') throw new Error();
+  } catch {
+    throw new Failure('config', 'Invalid arguments. See --help.');
+  }
+  if (args.help) return console.log(args.json ? JSON.stringify({ help }) : help);
+  if (args.version) return console.log(args.json ? JSON.stringify({ version }) : version);
+  if (args['check-config']) {
+    const config = configuration(args.config);
+    const seen = args['require-state'] ? loadHistory(config, true).size : undefined;
+    return console.log(JSON.stringify({ valid: true, watches: config.watches.length, seen }));
+  }
+  if (args['test-notification']) {
     try {
-      await checkMarketplace(config, !values.headed, notify);
-    } catch (error) {
-      if (values.once || error instanceof LoginRequired) throw error;
-      console.error(`Scan failed: ${error.message}`);
+      const post = discordNotifier(process.env.DISCORD_WEBHOOK_URL);
+      if (!post) throw new Error();
+      await post('Marketplace test notification');
+      return console.log(JSON.stringify({ delivered: true }));
+    } catch {
+      throw new Failure('delivery', 'Test failed; check DISCORD_WEBHOOK_URL and connectivity.');
     }
-    if (values.once) return;
-    logNextRun(new Date(), config.intervalMs);
-    await delay(config.intervalMs);
+  }
+  const controller = new AbortController();
+  if (!args.login) for (const name of ['SIGINT', 'SIGTERM']) process.on(name, () => controller.abort());
+  while (!controller.signal.aborted) {
+    const { result, interval } = await cycle(args, controller.signal);
+    if (args.json || result.session || args['dry-run'] || args.baseline) console.log(JSON.stringify(result));
+    if (args.once || commands.some(key => args[key])) return;
+    await delay(interval, undefined, { signal: controller.signal }).catch(() => {});
   }
 }
 
 if (require.main === module) {
+  process.umask(0o077);
   main().catch(error => {
-    console.error(error.message);
-    process.exitCode = 1;
+    const problem = error instanceof Failure ? error : new Failure('failure', 'Startup failed; check profile path and permissions.');
+    log(problem.message);
+    process.exitCode = codes[problem.kind];
+    if (process.argv.includes('--json')) console.log(JSON.stringify({
+      error: problem.kind, message: problem.message, result: problem.result, exit: process.exitCode,
+    }));
   });
 }
 

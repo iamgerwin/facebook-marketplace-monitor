@@ -1,6 +1,6 @@
 # Linux deployment and live checks
 
-Use a supported Debian/Ubuntu host, encrypted disk and a dedicated non-root `marketplace` account with a private home. Install Git, cron, logrotate, Xauth and Node 22.13+ system-wide. Confirm `node -v` under cron's PATH. Have an administrator provision Playwright OS packages if necessary. As the service user:
+Use Ubuntu 24.04 as in CI (Playwright 1.58.2 cannot provision Chromium on Ubuntu 26.04), encrypted disk and a dedicated non-root `marketplace` account with a private home. Install Git, cron, logrotate, Xauth and Node 22.13+ system-wide. Confirm `node -v` under cron's PATH. Have an administrator provision Playwright OS packages if necessary. As the service user:
 
 ```sh
 umask 077

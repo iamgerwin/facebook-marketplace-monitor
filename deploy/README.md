@@ -6,8 +6,9 @@ Use Ubuntu 24.04 as in CI (Playwright 1.58.2 cannot provision Chromium on Ubuntu
 umask 077
 git clone https://github.com/iamgerwin/facebook-marketplace-monitor.git "$HOME/app"
 cd "$HOME/app"
-# For production: git checkout --detach <approved-tag>
+# After release approval only: git checkout --detach v0.0.1
 npm ci
+node src/marketplaceMonitor.js --version
 npx playwright install --with-deps chromium
 mkdir -p "$HOME/.config/marketplace" "$HOME/.local/state/marketplace"
 cp -n deploy/.env.example "$HOME/.config/marketplace/monitor.env"
@@ -17,7 +18,9 @@ chmod 600 "$HOME"/.config/marketplace/*
 
 Edit the private JSON or restore the [migration files](../MIGRATION.md). Set an explicit absolute `stateFile` outside the checkout or use `"stateFile":"watchers-seen.json"` beside the private config. Set regions, locale and time zone. Start with at most four watches every three hours; avoid intervals under an hour. Respect site terms and stop on restrictions. A timeout or 5xx gets two retries after 1 and 2 seconds. 403, 429 and checkpoints stop searches and persist a six-hour cooldown (longer Retry-After wins).
 
-Use an editor or secret manager to fill the trusted shell file `monitor.env` (never paste secrets into commands). Use a **test** webhook first and preferably a separate `HEALTH_WEBHOOK_URL`. Register an independent external check, e.g. Healthchecks.io, period 3h, grace 30m, email/pager independent of Discord. Put its HTTPS success URL in `HEARTBEAT_URL`. Only successful scheduled scans ping it. Disable shell tracing. The wrapper requires a listing webhook and heartbeat and executes `--once --require-state --config "$WATCH_CONFIG"`.
+Use an editor or secret manager to fill the trusted shell file `monitor.env` (never paste secrets into commands). The wrapper checks this file **before sourcing it**: regular file, no symlink, owned by the service user, mode 0600 or 0400. Keep the containing directory 0700. Check these permissions before sourcing it manually too.
+
+Use a **test** webhook first and preferably a separate `HEALTH_WEBHOOK_URL`. Register an independent external check, e.g. Healthchecks.io, period 3h, grace 30m, email/pager independent of Discord. Put its HTTPS success URL in `HEARTBEAT_URL` without embedded username or password. The wrapper requires a listing webhook and heartbeat and executes `--once --require-state --config "$WATCH_CONFIG"`. Normal scans with these variables loaded can post and ping the external service. Disable shell tracing.
 
 ## Remote session and recovery
 
@@ -34,7 +37,9 @@ npm run session -- --config "$WATCH_CONFIG"
 node src/marketplaceMonitor.js --config "$WATCH_CONFIG" --dry-run --json
 ```
 
-The owner enters passwords, 2FA and checkpoint answers **only** in Chromium. Press Enter after Marketplace loads. Exit 3 / “Signed out” or 4 / “Facebook checkpoint”: pause cron, notify the owner, verify account security and repeat login and session. A valid session requires Facebook cookies plus signed-in navigation; markup and languages can change. Wait out any cooldown even after login. Resume after a successful dry run. Verify the next scheduled scan, external ping and recovery notice. Failures are throttled per current cause for six hours in `$PROFILE_DIR.health.json`; use one profile per schedule. If Discord fails, inspect stderr and the external check.
+The owner enters passwords, 2FA and checkpoint answers **only** in Chromium. Press Enter after Marketplace loads. Exit 3 / “Signed out” or 4 / “Facebook checkpoint”: pause cron and contact the account owner. The owner may resolve verification using `--login`. A block during login or session verification persists a cooldown. Wait until it expires before repeating `--session` and `--dry-run`; avoid repeatedly opening Facebook. Resume after both succeed. A valid session requires Facebook cookies plus signed-in navigation; markup and languages can change.
+
+Verify the next scheduled scan, external ping and recovery notice. Failures are throttled per current cause for six hours in `$PROFILE_DIR.health.json`; use one profile per schedule. If Discord fails, inspect stderr and the external check.
 
 ## Separate live smoke test
 
@@ -56,7 +61,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 0 */3 * * * /home/marketplace/app/deploy/run.sh >> /home/marketplace/.local/state/marketplace/scan.log 2>&1
 ```
 
-Verify a real cron invocation, timestamps and heartbeat. CI runs the wrapper with a minimal environment and a fake executable. Remote X11, live Facebook/Discord and the target scheduler require operator verification.
+Verify a real cron invocation, timestamps and heartbeat. CI exercises the shell wrapper and Node process against local browser fixtures and simulated webhooks. Remote X11, live Facebook/Discord and the target scheduler require operator verification. Record evidence against the [scorecard](../SCORECARD.md).
 
 ## Backup, update and rollback
 

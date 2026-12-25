@@ -14,7 +14,7 @@ Paths below are relative to `~/.openclaw/workspace/`. The user's crontab calls `
 
 ## Import rehearsal and final sync
 
-The rehearsal copied `memory/fbm-seen-listings.json` unchanged (mtime 2026-12-25 10:00:21 UTC, `{seen: string[], lastRun: ...}`) to a private migration folder. Byte comparison passed. `readSeen` → `writeSeen` → `readSeen` preserved all 500 distinct IDs. No converter required. `loadConfig` validated the four private watches. All 137 selected rows in the latest 30 saved snapshots passed the converted rules. This checks historical positives only; rejected cards and DOM were not saved.
+The rehearsal copied `memory/fbm-seen-listings.json` unchanged (mtime 2026-12-25 10:00:21 UTC, `{seen: string[], lastRun: ...}`) to a private migration folder. Byte comparison passed. `readSeen` → `writeSeen` → `readSeen` preserved all 500 distinct IDs. No converter required. `loadConfig` validated the four private watches. The [expanded replay](SCORECARD.md) accepted 820/820 distinct historical selections from 178 compatible snapshots. This checks historical positives only; rejected cards and DOM were not saved.
 
 **This snapshot will age.** The owner holds the private directory location. Copy `watchers.json` and the verified `watchers-seen.json` together into `~/.config/marketplace/` via encrypted transfer. The private `stateFile` is relative to that config. With no override, the destination is `<repo>/.marketplace/<config-basename>-seen.json`.
 
@@ -60,6 +60,6 @@ NODE
 | 13 | [Discord](src/utils/notifications.js) supports threads and test posts. Per-watch routing excluded because one ordered digest has one destination. |
 | 14–15 | [Bounded reading](src/browser.js), [extraction](src/utils/extraction.js) and [synthetic fixtures](test/cards.test.js). Snapshots contain parsed text, not DOM. Real markup and URL filter comparison pending live verification; keep filtering local to preserve unknown-price rules. |
 | 16–17 | [CLI](README.md#command-interface), [agent guide](AGENTS.md), [offline CI](.github/workflows/unit-tests.yml). |
-| 18 | [Changelog](CHANGELOG.md), engines, ignored private files and release procedure. No license grant inferred. Owner selects license and tags the reviewed cutover commit after approval. |
+| 18 | [Changelog](CHANGELOG.md), engines, ignored private files and [0.0.1 release procedure](RELEASE.md). No license grant inferred. Owner selects license and tags the reviewed cutover commit after approval. |
 
 Owner questions in #3: **1–4** private four-watch export and rules above; account radius unverified. **5–9** owner must confirm account type, recovery contact, response time, IP region and sign-in risk; no reliable expiry frequency; fresh login proposed. **10–15** bot, one channel, ordered global five, deferred overflow, empty digest and ID policy above; confirm webhook replacement. **16–17** local three-hour cron and state paths above; audit other users before shutdown. **18–22** confirm VPS specs, secret store, pager recipient, downtime budget, cutover date and soak duration. Cron recommended; external check provider is an example. **23** owner decision pending. These deployment and legal decisions remain open; keep #3 open through verification.

@@ -66,12 +66,22 @@ async function report(file, health, problem, notify) {
   }
 }
 
-async function heartbeat(endpoint) {
+function validateHeartbeat(endpoint) {
   if (!endpoint) return;
   try {
     const url = new URL(endpoint);
-    if (url.protocol !== 'https:') throw new Error();
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
+    if (url.protocol === 'https:' && !url.username && !url.password) return;
+  } catch {
+    // Keep invalid URLs and their secret path segments out of logs.
+  }
+  throw new Failure('config', 'Set HEARTBEAT_URL to an HTTPS success URL without embedded credentials.');
+}
+
+async function heartbeat(endpoint) {
+  if (!endpoint) return;
+  validateHeartbeat(endpoint);
+  try {
+    const response = await fetch(endpoint, { redirect: 'error', signal: AbortSignal.timeout(10000) });
     await response.body?.cancel();
     if (!response.ok) throw new Error();
   } catch {
@@ -87,4 +97,4 @@ async function completeScan(file, health, notify, endpoint) {
   if (!retryHeartbeat) await heartbeat(endpoint);
 }
 
-module.exports = { Failure, codes, log, lock, readHealth, report, completeScan };
+module.exports = { Failure, codes, log, lock, readHealth, report, completeScan, validateHeartbeat };

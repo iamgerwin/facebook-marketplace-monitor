@@ -1,6 +1,6 @@
 # Operator instructions
 
-Use Node 22.13+, `npm ci`, `npx playwright install chromium` and `npm test`. Tests use local fixtures and mocked delivery. Keep them offline. No agent runtime is required.
+Use Node 22.13+, `npm ci`, `npx playwright install chromium` and `npm test`. Run `npm run test:coverage` for the CI checks. Tests use local fixtures and mocked delivery. Keep them offline. No agent runtime is required. See [RELEASE.md](RELEASE.md) before preparing a release; version metadata does not authorize tagging, publication or cutover.
 
 Preserve existing watches. Start from `watchers.example.json` for new setups; keep real config and state private. Run `node src/marketplaceMonitor.js --check-config --config FILE --json`. Hand `npm run login -- --config FILE` to the human in an interactive terminal. Never request credentials, 2FA responses, cookies, profile exports or webhook URLs in chat. Stop on checkpoints.
 

@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const { requireMarketplace } = require('../src/browser');
+const { requireMarketplace, scanWatch } = require('../src/browser');
 const { extractListings } = require('../src/utils/extraction');
 
 test('public cards require a session; ignore badges, crossed-out prices and unavailable listings', async t => {
@@ -46,4 +46,28 @@ test('single-card searches ignore surrounding filters and nested old prices', as
   assert.equal(item.title, 'Phone');
   assert.equal(item.amount, 28000);
   assert.equal(item.location, '');
+});
+
+test('scrolling reads a late batch, stops on history and enforces the card limit', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.context().addCookies(['xs', 'c_user'].map(name => ({
+    name, value: 'fixture', url: 'https://www.facebook.com/',
+  })));
+  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: `
+    <nav aria-label="Account">Account</nav><main></main>
+    <script>
+      const add = id => document.querySelector('main').insertAdjacentHTML('beforeend',
+        '<a href="/marketplace/item/' + id + '"><span>Bike ' + id + '</span></a>');
+      add(1);
+      window.scrollTo = () => setTimeout(() => {
+        const n = new URL(location).searchParams.get('query') === 'many' ? 110 : 2;
+        for (let i = 2; i <= n; i++) add(i);
+      }, 50);
+    </script>` }));
+  const read = (query, seen = []) => scanWatch(page, { query, scrolls: 1 }, new Set(seen));
+  assert.deepEqual((await read('bikes')).map(item => item.id), ['1', '2']);
+  assert.deepEqual((await read('bikes', ['1'])).map(item => item.id), ['1']);
+  assert.equal((await read('many')).length, 100);
 });

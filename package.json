@@ -1,6 +1,7 @@
 {
   "name": "facebook-marketplace-monitor",
-  "version": "1.0.0",
+  "version": "0.0.1",
+  "private": true,
   "description": "Monitor configurable Facebook Marketplace searches for new listings.",
   "main": "src/marketplaceMonitor.js",
   "scripts": {
@@ -9,6 +10,7 @@
     "scan": "node src/marketplaceMonitor.js --once",
     "session": "node src/marketplaceMonitor.js --session",
     "test": "node --test",
+    "test:coverage": "node --experimental-test-coverage --test-coverage-include=\"src/**/*.js\" --test-coverage-lines=80 --test-coverage-branches=75 --test-coverage-functions=80 --test",
     "test:unit": "node --test test/unit/*.test.js"
   },
   "engines": { "node": ">=22.13" },

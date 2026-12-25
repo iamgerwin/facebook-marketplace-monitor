@@ -4,17 +4,21 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { loadConfig } = require('./utils/watchConfig');
 const { discordNotifier } = require('./utils/notifications');
 const { writeJson } = require('./utils/fileUtils');
-const { codes, Failure, log, lock, readHealth, report, completeScan } = require('./utils/operations');
+const { codes, Failure, log, lock, readHealth, report, completeScan, validateHeartbeat } = require('./utils/operations');
+const { version } = require('../package.json');
 const { withBrowser, session } = require('./browser');
 const { scan, loadHistory } = require('./scan');
 
 const root = path.resolve(__dirname, '..');
 const profile = path.resolve(process.env.PROFILE_DIR || path.join(root, 'user_data_dir'));
 const commands = ['login', 'session', 'test-notification', 'check-config', 'dry-run', 'baseline'];
-const flags = [...commands, 'once', 'headed', 'help', 'json', 'debug', 'require-state'];
-const help = `node src/marketplaceMonitor.js [--config FILE] [--once] [--headed] [--json] [--debug] [--require-state]
+const flags = [...commands, 'once', 'headed', 'help', 'version', 'json', 'debug', 'require-state'];
+const help = `Marketplace Monitor ${version}
+node src/marketplaceMonitor.js [--config FILE] [--once] [--headed] [--json] [--debug] [--require-state]
 Choose one: ${commands.map(name => `--${name}`).join(' | ')}
-Default: repeat scans. --dry-run previews once; --baseline records matches without posting.`;
+Default: repeat scans. --dry-run previews once; --baseline records matches without posting.
+--check-config --require-state validates the import and counts IDs offline.
+--test-notification posts to Discord. --version prints the installed version.`;
 
 async function checkMarketplace(config, headless, notify, options = {}) {
   const seen = loadHistory(config, options.requireState);
@@ -46,14 +50,15 @@ async function cycle(args, signal) {
       throw new Failure('config', 'Check health webhook and health state permissions or JSON.');
     }
     const config = (args.login || args.session) && !args.config ? {} : configuration(args.config);
+    if (!args.login && health.until > Date.now()) throw new Failure('blocked', 'Cooldown active; wait before retrying scans.');
     if (args.login || args.session) {
       const result = await withBrowser(profile, config, !(args.login || args.headed), page => session(page, args.login));
       return { result };
     }
     unlock = lock(config.stateFile);
-    if (health.until > Date.now()) throw new Failure('blocked', 'Cooldown active; wait before retrying scans.');
     let notify;
     if (scheduled) {
+      validateHeartbeat(process.env.HEARTBEAT_URL);
       try {
         notify = discordNotifier(process.env.DISCORD_WEBHOOK_URL);
       } catch {
@@ -83,6 +88,10 @@ async function cycle(args, signal) {
     return { result, interval: config.intervalMs };
   } catch (error) {
     const problem = error instanceof Failure ? error : new Failure('failure', 'Operation failed; check browser, profile and state permissions.');
+    if ((args.session || args.login) && health && problem.retryMs) {
+      health.until = Math.max(health.until ?? 0, Date.now() + problem.retryMs);
+      writeJson(file, health);
+    }
     if (scheduled && problem.kind !== 'locked') {
       try {
         if (health) await report(file, health, problem, alert);
@@ -103,11 +112,12 @@ async function main() {
   let args;
   try {
     args = parseArgs({ options: { ...options, config: { type: 'string' } } }).values;
-    if (commands.filter(key => args[key]).length > 1) throw new Error();
+    if (commands.filter(key => args[key]).length > 1 || args.config?.trim() === '') throw new Error();
   } catch {
     throw new Failure('config', 'Invalid arguments. See --help.');
   }
   if (args.help) return console.log(args.json ? JSON.stringify({ help }) : help);
+  if (args.version) return console.log(args.json ? JSON.stringify({ version }) : version);
   if (args['check-config']) {
     const config = configuration(args.config);
     const seen = args['require-state'] ? loadHistory(config, true).size : undefined;

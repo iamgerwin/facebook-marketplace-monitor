@@ -1,9 +1,10 @@
-name: Unit tests
+name: Monitor tests and coverage
 
 on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -25,4 +26,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - run: npm run test:coverage
+      - name: Check release tag against CLI version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(node src/marketplaceMonitor.js --version)"

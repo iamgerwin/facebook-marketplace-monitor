@@ -1,24 +1,37 @@
-// File utility functions for reading, writing, clearing JSON and asset files
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
-function ensureDir(dir) {
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+function readSeen(filePath) {
+  let raw;
+  try {
+    raw = fs.readFileSync(filePath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return new Set();
+    throw error;
+  }
+  const data = JSON.parse(raw);
+  const entries = Array.isArray(data) ? data : data?.seen;
+  if (!Array.isArray(entries)) throw new Error(`Invalid seen listings file: ${filePath}`);
+  return new Set(entries.map(entry => {
+    const value = entry && typeof entry === 'object' ? (entry.id ?? entry.link ?? entry.url) : entry;
+    const id = typeof value === 'string' &&
+      (value.match(/^\d+$/)?.[0] ?? value.match(/\/marketplace\/item\/(\d+)(?:[/?#]|$)/)?.[1]);
+    if (!id) throw new Error(`Invalid listing ID in seen listings file: ${filePath}`);
+    return id;
+  }));
 }
 
-function readJson(filePath) {
-  if (!fs.existsSync(filePath)) return [];
-  return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+function writeSeen(filePath, seen) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tempDir = fs.mkdtempSync(path.join(path.dirname(filePath), '.seen-'));
+  const tempFile = path.join(tempDir, 'seen.json');
+  try {
+    fs.writeFileSync(tempFile, `${JSON.stringify([...seen], null, 2)}\n`, { mode: 0o600 });
+    fs.renameSync(tempFile, filePath);
+  } finally {
+    if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+    fs.rmdirSync(tempDir);
+  }
 }
 
-function writeJson(filePath, data) {
-  ensureDir(path.dirname(filePath));
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
-}
-
-function clearJson(filePath) {
-  ensureDir(path.dirname(filePath));
-  fs.writeFileSync(filePath, '[]', 'utf-8');
-}
-
-module.exports = { ensureDir, readJson, writeJson, clearJson };
+module.exports = { readSeen, writeSeen };

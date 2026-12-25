@@ -1,103 +1,72 @@
-// DOM extraction logic for Facebook Marketplace listings
-// Expects Playwright element handles
-async function extractListingData(item) {
-  const link = await item.evaluate(a => a.href);
+const ITEM_SELECTOR = 'a[href*="/marketplace/item/"]';
 
-  // Extract title with multiple fallback strategies
-  let title = await item.$eval('[data-testid="marketplace_listing_title"]', el => el.innerText).catch(async () => {
-    // Fallback 1: Try link text if it looks like a product
-    const linkText = await item.$eval('a[href*="marketplace/item"]', el => el.innerText.trim()).catch(() => '');
-    if (linkText && !/^PHP\s?\d|^\d/i.test(linkText)) {
-      return linkText;
+async function extractListings(page) {
+  return page.locator(ITEM_SELECTOR).evaluateAll((anchors, selector) => {
+    const clean = text => text.replace(/\s+/g, ' ').trim();
+    const itemId = anchor => anchor.getAttribute('href')?.match(/\/marketplace\/item\/(\d+)(?:[/?#]|$)/)?.[1];
+    const currency = String.raw`(?:HK\$|CA\$|AU\$|S\$|US\$|\p{Sc}|PHP|USD|CAD|AUD|NZD|SGD|HKD|GBP|EUR|INR|JPY|MXN|BRL|IDR|MYR|THB|VND|AED|SAR|ZAR|CHF|PLN|SEK|NOK|DKK)`;
+    const number = String.raw`(\d(?:[\d., ]*\d)?)`;
+    const markedPrice = new RegExp(`^(?:${currency}\\s*${number}|${number}\\s*${currency})$`, 'iu');
+    const barePrice = new RegExp(`^${number}$`);
+
+    function amountOf(text, allowBare = false) {
+      if (/^free$/i.test(text)) return 0;
+      const match = text.match(markedPrice) || (allowBare && text.match(barePrice));
+      if (!match) return null;
+
+      const digits = (match[1] ?? match[2]).replace(/ /g, '');
+      const decimal = digits.match(/[.,]\d{1,2}$/)?.index;
+      const amount = decimal === undefined
+        ? Number(digits.replace(/[.,]/g, ''))
+        : Number(`${digits.slice(0, decimal).replace(/[.,]/g, '')}.${digits.slice(decimal + 1)}`);
+      return Number.isFinite(amount) ? amount : null;
     }
-    
-    // Fallback 2: Find first span with product info
-    const spans = await item.$$('span');
-    for (const span of spans) {
-      const text = await span.evaluate(el => el.innerText.trim()).catch(() => '');
-      if (text && !/^PHP\s?\d|^\d/i.test(text)) {
-        return text;
-      }
-    }
-    
-    return linkText || ''; // Final fallback to link text if nothing else
-  });
 
-  // Extract price with debug logging
-  let price = await item.$eval('[data-testid="listing_price"]', el => el.innerText).catch(async () => {
-    const spans = await item.$$('span');
-    let text = spans[1] ? await spans[1].evaluate(el => el.innerText) : null;
-    // console.log('[extractListingData] Fallback: Price span:', text);
-    return text;
-  });
+    const listings = new Map();
+    for (const anchor of anchors) {
+      const id = itemId(anchor);
+      if (!id || listings.has(id) || !anchor.getClientRects().length) continue;
 
-  // Extract location robustly, with debug logging
-  let location = await item.$eval('[data-testid="reverse_geocode"]', el => el.innerText).catch(async () => {
-    const locSpans = await item.$$('span');
-    let lastValidSpan = '';
-    
-    for (const span of locSpans) {
-      const text = await span.evaluate(el => el.innerText).catch(() => null);
-      if (!text) continue;
-      
-      const cleanText = text.trim();
-      
-      // Skip empty, price-like, or title-like text
-      if (!cleanText || 
-          /^PHP\s?\d|^\d/i.test(cleanText) ||
-          /MacBook|Macbook|Air|Pro|M\d|inch|RAM|SSD|GB|TB/i.test(cleanText)) continue;
-      
-      // If text contains comma (city, region pattern), use it immediately
-      if (/,/.test(cleanText)) {
-        return cleanText;
+      let card = anchor;
+      for (let depth = 0; depth < 5 && card.parentElement; depth++) {
+        const parent = card.parentElement;
+        const links = [...parent.querySelectorAll(selector)];
+        if (links.some(link => itemId(link) !== id)) break;
+        card = parent;
       }
-      
-      // Only store as fallback if it looks like a location (contains city/region keywords)
-      if (/Manila|Quezon|Makati|Taguig|Pasig|NCR|PH-\d+/i.test(cleanText)) {
-        lastValidSpan = cleanText;
-      }
-    }
-    
-    return lastValidSpan || '';
-  });
 
-  // If location still empty, try to extract from JSON data
-  if (!location || typeof location !== 'string' || location.trim() === '') {
-    try {
-      const jsonData = await item.$eval('*', el => {
-        // Look for any element with data-bt or similar attribute containing location data
-        const element = el.closest('[data-bt]') || el.closest('[data-store*="location"]');
-        if (element) {
-          try {
-            const data = JSON.parse(element.getAttribute('data-bt') || element.getAttribute('data-store') || '{}');
-            if (data.location?.reverse_geocode) {
-              return data.location.reverse_geocode;
-            }
-            return data;
-          } catch (e) {
-            return null;
-          }
-        }
-        return null;
+      const byTestId = id => clean(card.querySelector(`[data-testid="${id}"]`)?.innerText ?? '');
+      const elements = 'span, div, p, strong, b';
+      const anchorElements = [...anchor.querySelectorAll(elements)];
+      const texts = [...new Set([...anchorElements, ...card.querySelectorAll(elements)])]
+        .filter(element => element.getClientRects().length)
+        .map(element => clean([...element.childNodes]
+          .filter(node => node.nodeType === Node.TEXT_NODE)
+          .map(node => node.textContent).join('')))
+        .filter(Boolean);
+
+      const price = byTestId('listing_price') || texts.find(text => amountOf(text) !== null) || '';
+      const title = byTestId('marketplace_listing_title') || texts.find(text =>
+        amountOf(text, true) === null && text !== price
+      );
+      if (!title) continue;
+      const titleIndex = texts.indexOf(title);
+      const afterTitle = titleIndex === -1 ? [] : texts.slice(titleIndex + 1);
+      const location = byTestId('reverse_geocode') || afterTitle.find(text =>
+        text !== title && text !== price && amountOf(text, true) === null
+      ) || '';
+
+      listings.set(id, {
+        id,
+        title,
+        price,
+        amount: amountOf(price, true),
+        location,
+        link: `https://www.facebook.com/marketplace/item/${id}/`,
       });
-
-      if (jsonData?.city_page?.display_name) {
-        location = jsonData.city_page.display_name;
-      } else if (jsonData?.city && jsonData?.state) {
-        location = `${jsonData.city}, ${jsonData.state}`;
-      } else if (jsonData?.city) {
-        location = jsonData.city;
-      } else if (jsonData?.state) {
-        location = jsonData.state;
-      }
-    } catch (e) {
-      console.log('[extractListingData] Error extracting JSON location:', e);
     }
-  }
-
-  // Debug log extracted values
-  // console.log('[extractListingData] Extracted:', { link, title, price, location });
-  return { link, title, price, location };
+    return [...listings.values()];
+  }, ITEM_SELECTOR);
 }
 
-module.exports = { extractListingData };
+module.exports = { ITEM_SELECTOR, extractListings };

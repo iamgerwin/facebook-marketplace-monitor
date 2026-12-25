@@ -2,11 +2,11 @@
 
 **2026-12-25 · [PR #4](https://github.com/iamgerwin/facebook-marketplace-monitor/pull/4) · [Issue #3](https://github.com/iamgerwin/facebook-marketplace-monitor/issues/3)**
 
-**High confidence in the offline scan and delivery rules. Limited confidence in live operation until the VPS checks pass.** The candidate is ready for supervised testing. Keep the old schedule and credentials available for a coordinated handoff.
+**High confidence in the offline scan and delivery rules. Limited confidence in live operation until the VPS checks pass.** The release is ready for supervised testing. Keep the old schedule and credentials available for a coordinated handoff.
 
 ## Measurements
 
-| Evidence | Before third review | Candidate | Interpretation |
+| Evidence | Before third review | v0.0.1 | Interpretation |
 | --- | ---: | ---: | --- |
 | Offline tests | 24/24 | 36/36 | Includes real Node subprocesses, Chromium and the shell wrapper with intercepted network calls |
 | Source lines | 79.48% | 86.29% | CI floor 80% |
@@ -44,7 +44,7 @@ All 18 gaps have a disposition. Each earns **2** for a demonstrated repository b
 | 15 | Extraction | 1 | Synthetic cards pass; compare with authenticated live markup |
 | 16 | CLI | 2 | JSON results, exit codes, dry run, config, version and import checks |
 | 17 | CI | 2 | Ubuntu 24.04, Chromium and source coverage checks on PRs and main |
-| 18 | Release hygiene | 1 | Version aligned; owner license decision, approved tag and deployment pending |
+| 18 | Release hygiene | 1 | Version aligned and [MIT license](LICENSE) added; production deployment by tag remains pending |
 
 ## What would raise confidence
 

@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.0.1 — unreleased
+## 0.0.1 — 2026-12-25
 
-Initial standalone release candidate. Earlier `1.0.0` package metadata was a placeholder. This repository uses Git tags for deployment and disables npm publication.
+Initial standalone release under the [MIT License](LICENSE). Earlier `1.0.0` package metadata was a placeholder. This repository uses Git tags for deployment and disables npm publication.
 
 ### Features and migration changes
 

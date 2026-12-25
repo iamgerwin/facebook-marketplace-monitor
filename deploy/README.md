@@ -4,9 +4,8 @@ Use Ubuntu 24.04 as in CI (Playwright 1.58.2 cannot provision Chromium on Ubuntu
 
 ```sh
 umask 077
-git clone https://github.com/iamgerwin/facebook-marketplace-monitor.git "$HOME/app"
+git clone --branch v0.0.1 https://github.com/iamgerwin/facebook-marketplace-monitor.git "$HOME/app"
 cd "$HOME/app"
-# After release approval only: git checkout --detach v0.0.1
 npm ci
 node src/marketplaceMonitor.js --version
 npx playwright install --with-deps chromium

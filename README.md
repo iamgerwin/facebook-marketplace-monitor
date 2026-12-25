@@ -2,7 +2,7 @@
 
 Watch Facebook Marketplace for specific items. Define searches in `watchers.json`, filter by title, price, and location, and get console alerts for listings you haven't seen. Discord alerts and scheduled scans are optional.
 
-**0.0.1 · unreleased** — [Release checklist](RELEASE.md) · [Confidence and coverage scorecard](SCORECARD.md) · [Changelog](CHANGELOG.md) · [Linux deployment](deploy/README.md) · [OpenClaw migration](MIGRATION.md)
+**[v0.0.1](https://github.com/iamgerwin/facebook-marketplace-monitor/releases/tag/v0.0.1)** · [MIT License](LICENSE) · [Release notes](RELEASE.md) · [Confidence and coverage scorecard](SCORECARD.md) · [Changelog](CHANGELOG.md) · [Linux deployment](deploy/README.md) · [OpenClaw migration](MIGRATION.md)
 
 ## Requirements
 
@@ -17,7 +17,7 @@ No Facebook API key, browser extension, cookie export, or Discord account is req
 1. **Clone the repo and install the dependencies.**
 
    ```bash
-   git clone https://github.com/iamgerwin/facebook-marketplace-monitor.git
+   git clone --branch v0.0.1 https://github.com/iamgerwin/facebook-marketplace-monitor.git
    cd facebook-marketplace-monitor
    npm ci
    node src/marketplaceMonitor.js --version

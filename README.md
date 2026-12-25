@@ -1,24 +1,47 @@
 # Facebook Marketplace Monitor
 
-Run one or more saved Marketplace searches with Playwright. Filter the results by product, price, and location, then get console alerts or optional Discord notifications for new listings.
+Watch Facebook Marketplace for specific items. Define searches in `watchers.json`, filter by title, price, and location, and get console alerts for listings you haven't seen. Discord alerts and scheduled scans are optional.
 
-## Quick start
+## Requirements
 
-Requires Node.js 22+ and a machine where you can open Chromium for the initial Facebook sign-in.
+- **Node.js 22 or newer**, with npm, and **Git** to clone the repo. GitHub CLI is optional.
+- **Playwright's Chromium browser**, installed below. You'll need a graphical browser session and an interactive terminal for the initial sign-in. After that, scans run headless by default.
+- **A Facebook account that can open Marketplace** for reliable access to search listings. A new checkout has no Facebook session. Facebook may show public results without signing in, but if it requires login or verification, the account owner must complete it in Chromium. For unattended scans, sign in before scheduling them.
 
-```bash
-gh repo clone iamgerwin/facebook-marketplace-monitor
-cd facebook-marketplace-monitor
-npm ci
-npx playwright install chromium
-cp watchers.example.json watchers.json
-```
+No Facebook API key, browser extension, cookie export, or Discord account is required for console alerts.
 
-1. Edit `watchers.json`. The example watches for iPhone 15 Pro, iPhone 16 Pro, and higher-memory MacBook Pros around Manila. Replace the watches with the items and location you want.
-2. Run `npm run login`. Sign in in Chromium, confirm you can open Marketplace, then press Enter in the terminal to save the session in `user_data_dir/`.
-3. Run `npm run scan` for one scan, or `npm start` to scan immediately and repeat. Add `-- --headed` to see what Chromium sees. Use `-- --config /path/to/watchers-bike.json` to load a different config.
+## First scan
 
-Without a `watchers.json`, the default is a single `macbook` search every ten minutes. If Facebook asks you to sign in again, rerun `npm run login`.
+1. **Clone the repo and install the dependencies.**
+
+   ```bash
+   git clone https://github.com/iamgerwin/facebook-marketplace-monitor.git
+   cd facebook-marketplace-monitor
+   npm ci
+   npx playwright install chromium
+   ```
+
+   On Linux, if Playwright reports missing system libraries, run `npx playwright install --with-deps chromium` instead. Installing system packages may require administrator access.
+
+2. **Choose what to watch.** In a fresh checkout, copy the example with `cp watchers.example.json watchers.json`. Edit `watchers.json` and replace the Manila phone and laptop examples with your items. Start with a search that returns results in Marketplace, then add [filters](#watch-a-specific-item). Keep your existing `watchers.json` if you're setting up a checkout that's already configured.
+
+3. **Sign in to Facebook.** Run `npm run login`, sign in directly in the Chromium window, and complete any verification Facebook asks for. Confirm you can open Marketplace before pressing Enter in the terminal. The browser closes and saves its session locally in `user_data_dir/`. Run scheduled scans from the same checkout under a user that can access that profile. Keep the profile private; don't share your Facebook password, verification codes, or cookies.
+
+4. **Run one scan before scheduling.**
+
+   ```bash
+   npm run scan
+   ```
+
+   The console shows counts for each watch and alerts for up to `maxNew` unseen matches per watch when a cap is set. Matches on the first scan are treated as new; after an alert, the listing ID is saved so it won't alert again. If the scan finds zero matches, check the search and filters before you schedule it.
+
+Use `npm start` to scan immediately and keep running at `intervalMinutes`. If you omit `watchers.json`, the default is a single `macbook` search every ten minutes. To use another config, run `npm run scan -- --config /path/to/watchers-bike.json`; `npm start` accepts the same option.
+
+## Setup with an AI assistant
+
+1. Give the assistant the item names or models, Marketplace area, and any budget, required terms, or exclusions. Ask it to create or update `watchers.json` using the example below and preserve your existing watches unless you want them replaced.
+2. The assistant can install the repo and prepare the config. When sign-in or verification is needed, it should hand off `npm run login` to you in an interactive terminal and wait for confirmation. Enter credentials only in Facebook's browser window.
+3. After sign-in, the assistant can run `npm run scan` from the same checkout and summarize the console counts and listing links. If searches return no cards, review the search together in `npm run scan -- --headed` before setting a schedule. Use `npm run test:unit` for a browser-free code check; it does not verify live Marketplace access.
 
 ## Watch a specific item
 
@@ -53,9 +76,18 @@ Without a `watchers.json`, the default is a single `macbook` search every ten mi
 
 The scanner reads the listing cards initially rendered on each search page. It doesn't open listing details, so filters apply only to what appears on the cards. Listings that appear in multiple searches alert once, under the first matching watch that selects them.
 
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| Facebook requires sign-in or verification | Rerun `npm run login` in the same checkout. Confirm the account can open Marketplace before pressing Enter. |
+| No listing cards appeared | Run `npm run scan -- --headed` to see whether the search actually returns results, the region is correct, or Facebook is asking for verification. A page with no readable listing cards does not confirm there are no listings. |
+| Cards scanned, but no unseen matches | Check title phrases, the displayed currency and location, and whether those listings have already alerted. Try broadening the query or relaxing filters. |
+| Chromium is missing or the profile is in use | Install Chromium as shown above, or wait for the other scan or login command to finish before retrying. |
+
 ## Discord and scheduling
 
-To enable Discord, create a channel webhook and supply its URL as `DISCORD_WEBHOOK_URL` in the monitor's environment. Run `npm run scan` to verify it. Successful posts become seen; an unsuccessful post stops delivery for that run and leaves that listing and the remaining listings eligible on the next scan. Keep the URL private.
+To enable Discord, create a channel webhook and supply its URL as `DISCORD_WEBHOOK_URL` in the monitor's environment. The monitor doesn't load `.env` automatically. Run `npm run scan` with an unseen match to verify delivery. Successful posts become seen; an unsuccessful post stops delivery for that run and leaves that listing and the remaining listings eligible on the next scan. Keep the URL private.
 
 For cron or another scheduler, use `npm run scan` rather than `npm start`. For example, open `crontab -e` and adapt this entry:
 

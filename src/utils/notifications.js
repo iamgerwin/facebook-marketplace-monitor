@@ -1,82 +1,53 @@
 const { setTimeout: delay } = require('node:timers/promises');
 
-// Notification helpers for the console and Discord.
-const COLORS = {
-  reset: '\x1b[0m', bright: '\x1b[1m', dim: '\x1b[2m', underscore: '\x1b[4m', blink: '\x1b[5m', reverse: '\x1b[7m', hidden: '\x1b[8m',
-  black: '\x1b[30m', red: '\x1b[31m', green: '\x1b[32m', yellow: '\x1b[33m', blue: '\x1b[34m', magenta: '\x1b[35m', cyan: '\x1b[36m', white: '\x1b[37m',
-};
-
-function alertNewItems(newItems) {
-  if (!newItems.length) return;
-  console.log(COLORS.bright + COLORS.green + '\n=== ALERT! NEW MARKETPLACE ITEMS FOUND! ===' + COLORS.reset);
-  newItems.forEach(item => {
-    const priceColor = COLORS.yellow;
-    const titleColor = COLORS.bright + COLORS.cyan;
-    const locationColor = COLORS.magenta;
-    const linkColor = COLORS.underscore + COLORS.blue;
-    let info =
-      priceColor + (item.price || '') + COLORS.reset + '\n' +
-      titleColor + (item.title || 'No Title') + COLORS.reset + '\n' +
-      locationColor + 'Location: ' + (item.location || 'No Location') + COLORS.reset + '\n' +
-      linkColor + (item.link || '') + COLORS.reset + '\n';
-    console.log(info);
-  });
-  console.log(COLORS.reset);
+function formatMessage(items, digest = false, total = 0) {
+  const lines = digest ? [`Marketplace • ${total} scanned • ${items.length} new`] : [];
+  for (const [index, item] of items.entries()) {
+    const detail = [item.price || 'Price unknown', item.location || 'Location unknown', item.note]
+      .filter(Boolean).join(' | ').slice(0, digest ? 100 : 350);
+    lines.push(digest ? `${index + 1}.` : item.watch.slice(0, 150),
+      item.title.slice(0, digest ? 145 : 1000), detail, `<${item.link}>`);
+  }
+  return lines.join('\n');
 }
 
-function logNextRun(now, intervalMs) {
-  const next = new Date(now.getTime() + intervalMs);
-  const fmt = d => d.toLocaleString('en-US', { hour12: false });
-  console.log(`done checking marketplace ${fmt(now)} , will run next ${fmt(next)}`);
-}
-
-function discordNotifier(webhook) {
+function discordNotifier(webhook, sleep = delay) {
   if (!webhook) return null;
   let url;
   try {
     url = new URL(webhook);
-    if (url.origin !== 'https://discord.com' || url.username || url.password ||
-      !/^\/api(?:\/v\d+)?\/webhooks\/\d+\/[\w-]+\/?$/.test(url.pathname)) {
+    if (!/^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com$/.test(url.origin) ||
+        url.username || url.password || !/^\/api(?:\/v\d+)?\/webhooks\/\d+\/[\w-]+\/?$/.test(url.pathname)) {
       throw new Error();
     }
   } catch {
-    throw new Error('DISCORD_WEBHOOK_URL must be a Discord channel webhook URL.');
+    throw new Error('Check Discord webhook configuration.');
   }
-  url.search = '?wait=true';
+  url.searchParams.set('wait', 'true');
   url.hash = '';
-
-  return async item => {
-    const content = [
-      item.watch.slice(0, 150),
-      item.title.slice(0, 1000),
-      [item.price, item.location].filter(Boolean).join(' | ').slice(0, 350),
-      `<${item.link}>`,
-    ].filter(Boolean).join('\n');
-    const post = async () => {
+  return async message => {
+    const content = typeof message === 'string' ? message : formatMessage([message]);
+    if (content.length > 2000) throw new Error('Discord message too long.');
+    for (let attempt = 0; ; attempt++) {
+      let response;
       try {
-        return await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+        response = await fetch(url, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
-          redirect: 'error',
-          signal: AbortSignal.timeout(15000),
+          redirect: 'error', signal: AbortSignal.timeout(15000),
         });
       } catch {
-        throw new Error('Could not reach Discord. Undelivered listings will be eligible on the next scan.');
+        if (attempt) throw new Error('Could not reach Discord.');
       }
-    };
-    let response = await post();
-    const retrySeconds = Number(response.headers.get('retry-after'));
-    if (response.status === 429 && retrySeconds > 0 && retrySeconds <= 30) {
-      await response.body?.cancel();
-      await delay(Math.ceil(retrySeconds * 1000));
-      response = await post();
-    }
-    await response.body?.cancel();
-    if (!response.ok) {
-      throw new Error(`Discord returned HTTP ${response.status}. Undelivered listings will be eligible on the next scan.`);
+      await response?.body?.cancel();
+      if (response?.ok) return;
+      const status = response?.status;
+      const retry = Number(response?.headers.get('retry-after'));
+      if (!attempt && (!response || status >= 500)) await sleep(1000);
+      else if (!attempt && status === 429 && retry > 0 && retry <= 30) await sleep(Math.ceil(retry * 1000));
+      else throw Object.assign(new Error(`Discord returned HTTP ${status}.`), { status });
     }
   };
 }
 
-module.exports = { alertNewItems, logNextRun, discordNotifier };
+module.exports = { discordNotifier, formatMessage };

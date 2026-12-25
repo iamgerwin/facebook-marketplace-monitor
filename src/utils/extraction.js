@@ -38,12 +38,15 @@ async function extractListings(page) {
       const byTestId = id => clean(card.querySelector(`[data-testid="${id}"]`)?.innerText ?? '');
       const elements = 'span, div, p, strong, b';
       const anchorElements = [...anchor.querySelectorAll(elements)];
-      const texts = [...new Set([...anchorElements, ...card.querySelectorAll(elements)])]
-        .filter(element => element.getClientRects().length)
+      const labels = [...new Set([...anchorElements, ...card.querySelectorAll(elements)])]
+        .filter(element => element.getClientRects().length && !element.closest('s,del') &&
+          !getComputedStyle(element).textDecorationLine.includes('line-through'))
         .map(element => clean([...element.childNodes]
           .filter(node => node.nodeType === Node.TEXT_NODE)
           .map(node => node.textContent).join('')))
         .filter(Boolean);
+      if (labels.some(text => /^(sold|pending)$/i.test(text))) continue;
+      const texts = labels.filter(text => !/^(just listed|new listing|price reduced|reduced|sponsored|listed \d+ \w+ ago)$/i.test(text));
 
       const price = byTestId('listing_price') || texts.find(text => amountOf(text) !== null) || '';
       const title = byTestId('marketplace_listing_title') || texts.find(text =>

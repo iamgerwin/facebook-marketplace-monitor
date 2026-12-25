@@ -2,18 +2,20 @@ name: Unit tests
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: unit-tests-${{ github.event.pull_request.number }}
+  group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -21,4 +23,5 @@ jobs:
           node-version: '22'
           package-manager-cache: false
       - run: npm ci
-      - run: npm run test:unit
+      - run: npx playwright install --with-deps chromium
+      - run: npm test

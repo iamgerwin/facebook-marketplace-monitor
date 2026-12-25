@@ -22,11 +22,15 @@ function readSeen(filePath) {
 }
 
 function writeSeen(filePath, seen) {
+  writeJson(filePath, [...seen]);
+}
+
+function writeJson(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tempDir = fs.mkdtempSync(path.join(path.dirname(filePath), '.seen-'));
   const tempFile = path.join(tempDir, 'seen.json');
   try {
-    fs.writeFileSync(tempFile, `${JSON.stringify([...seen], null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(tempFile, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
     fs.renameSync(tempFile, filePath);
   } finally {
     if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
@@ -34,4 +38,4 @@ function writeSeen(filePath, seen) {
   }
 }
 
-module.exports = { readSeen, writeSeen };
+module.exports = { readSeen, writeSeen, writeJson };

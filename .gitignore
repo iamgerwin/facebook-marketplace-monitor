@@ -8,3 +8,10 @@
 !/watchers.example.json
 /.env
 /fb-cookies.json
+.env*
+!.env.example
+*.lock*
+*.log
+*.health.json
+*.debug.json
+*-seen.json

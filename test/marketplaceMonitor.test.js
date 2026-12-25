@@ -24,6 +24,7 @@ test('scans multiple watches, retries failed delivery, and remembers only delive
     </a></div>`;
   t.mock.method(chromium, 'launchPersistentContext', async () => {
     const context = await browser.newContext();
+    await context.addCookies(['xs', 'c_user'].map(name => ({ name, value: 'fixture', url: 'https://www.facebook.com/' })));
     await context.route('**/*', async route => {
       const query = new URL(route.request().url()).searchParams.get('query');
       const phone = makeCard(101, '₱25,000', 'iPhone 15 Pro');
@@ -31,7 +32,7 @@ test('scans multiple watches, retries failed delivery, and remembers only delive
       const cards = query === 'iphone'
         ? [makeCard(100, '₱26,000', 'iPhone 15 Pro'), phone, phone, makeCard(102, '₱23,000', 'iPhone 15 Pro')]
         : [phone, makeCard(201, '', 'MacBook Pro M1 16GB'), macbook];
-      await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<main>${cards.join('')}</main>` });
+      await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<nav aria-label="Account"></nav><main>${cards.join('')}</main>` });
     });
     return context;
   });

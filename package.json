@@ -7,11 +7,12 @@
     "start": "node src/marketplaceMonitor.js",
     "login": "node src/marketplaceMonitor.js --login",
     "scan": "node src/marketplaceMonitor.js --once",
-    "lint": "echo 'Add ESLint or similar here'",
-    "format": "echo 'Add Prettier or similar here'",
+    "session": "node src/marketplaceMonitor.js --session",
     "test": "node --test",
     "test:unit": "node --test test/unit/*.test.js"
   },
+  "engines": { "node": ">=22.13" },
+  "license": "UNLICENSED",
   "dependencies": {
     "playwright": "^1.58.2"
   }
